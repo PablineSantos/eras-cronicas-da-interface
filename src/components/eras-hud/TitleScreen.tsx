@@ -1,44 +1,13 @@
 /** Tela de título (arcade/CRT): menu ↑↓ + Enter → GAME_STATE_CHANGED 'playing'. */
 import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { EventBus } from '../../core/EventBus';
 import { ALL_ERAS } from '../../core/types';
 import { ERA_CONFIGS } from '../../core/EraManager';
 import { ERA_ACCENTS } from './shared';
 import { useInputMode } from './hooks';
-import { Blink, CrtOverlay, EraStripe, GameMenu, KeyCap, LayeredTitle, PerspectiveGrid, PixelPanel } from './screenKit';
-
-const CONTROLS: [string, string][] = [
-  ['← →', 'mover'],
-  ['Espaço', 'pular'],
-  ['1 … 0', 'viajar entre eras'],
-  ['X / K / Shift', 'dash (2013+)'],
-  ['Shift', 'bullet time (1999)'],
-  ['Mouse', 'arrastar janelas (1984) / fechar pop-ups (1995)'],
-  ['Esc / P', 'pausar'],
-];
-
-const TOUCH_CONTROLS: [string, string][] = [
-  ['Direcional', 'mover (8 direções)'],
-  ['A', 'pular'],
-  ['B', 'dash (2013+)'],
-  ['BT', 'bullet time (1999)'],
-  ['Barra de eras', 'viajar entre eras'],
-  ['Toque', 'arrastar janelas (1984) / fechar pop-ups (1995)'],
-  ['⏸', 'pausar'],
-  ['📖', 'museu'],
-];
-
-const PAD_CONTROLS: [string, string][] = [
-  ['Analógico / D-pad', 'mover'],
-  ['A', 'pular / confirmar'],
-  ['LB / RB', 'viajar entre eras'],
-  ['B / X / RT', 'dash (2013+)'],
-  ['LT', 'bullet time (1999)'],
-  ['Mouse', 'arrastar janelas (1984) / fechar pop-ups (1995)'],
-  ['START', 'pausar'],
-  ['SELECT', 'museu'],
-];
+import { Blink, CrtOverlay, EraStripe, GameMenu, LayeredTitle, PerspectiveGrid } from './screenKit';
+import { HowToPlayPanel } from './HowToPlay';
 
 const ACCENT = '#10B981';
 
@@ -117,32 +86,23 @@ export default function TitleScreen() {
   const mode = useInputMode();
   const isPad = mode === 'gamepad';
   const isTouch = mode === 'touch';
-  const [showControls, setShowControls] = useState(false);
+  /** 'start': "Como jogar" antes de começar (com COMEÇAR); 'help': só leitura (com VOLTAR). */
+  const [howTo, setHowTo] = useState<null | 'start' | 'help'>(null);
+  const showControls = howTo !== null;
 
-  const items = useMemo(
-    () =>
-      showControls
-        ? [
-            {
-              label: 'VOLTAR',
-              onSelect: () => {
-                EventBus.emit('PLAY_SFX', { sound: 'click' });
-                setShowControls(false);
-              },
-            },
-          ]
-        : [
-            { label: 'INICIAR JORNADA', onSelect: startGame },
-            {
-              label: 'CONTROLES',
-              onSelect: () => {
-                EventBus.emit('PLAY_SFX', { sound: 'click' });
-                setShowControls(true);
-              },
-            },
-          ],
-    [showControls],
-  );
+  const items = useMemo(() => {
+    const open = (m: 'start' | 'help') => () => {
+      EventBus.emit('PLAY_SFX', { sound: 'click' });
+      setHowTo(m);
+    };
+    const back = { label: 'VOLTAR', onSelect: () => { EventBus.emit('PLAY_SFX', { sound: 'click' }); setHowTo(null); } };
+    if (howTo === 'start') return [{ label: 'COMEÇAR', onSelect: startGame }, back];
+    if (howTo === 'help') return [back];
+    return [
+      { label: 'INICIAR JORNADA', onSelect: open('start') },
+      { label: 'COMO JOGAR', onSelect: open('help') },
+    ];
+  }, [howTo]);
 
   return (
     <motion.div
@@ -161,65 +121,55 @@ export default function TitleScreen() {
       <FallingYears />
       <PerspectiveGrid color={ACCENT} />
 
-      <div className="relative z-10 m-auto flex w-full max-w-2xl flex-col items-center py-4 text-center">
-        <motion.div
-          initial={{ y: -40, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 160, damping: 14 }}
-        >
-          <LayeredTitle text="ERAS" size="clamp(48px, 11vw, 104px)" />
-        </motion.div>
-        <motion.div
-          className="mt-6 font-pixel text-[11px] tracking-[0.3em] text-emerald-300 sm:text-[14px]"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.35 }}
-        >
-          CRÔNICAS DA INTERFACE
-        </motion.div>
-        <div className="mt-4 flex w-full max-w-md items-center gap-3 font-pixel text-[9px] text-slate-400">
-          <span>1890</span>
-          <EraStripe className="flex-1" />
-          <span>2026</span>
+      {showControls ? (
+        // "Como jogar": tela própria, sem o logo grande — painel em 2 colunas e botões sempre à vista.
+        <div className="relative z-10 m-auto flex w-full max-w-4xl flex-col items-center gap-3 py-2 text-center">
+          <HowToPlayPanel mode={mode} />
+          <div className="w-full max-w-sm">
+            <GameMenu items={items} accent={ACCENT} />
+          </div>
+          <div className="font-pixel text-[10px] text-slate-300">
+            <Blink>{isTouch ? 'TOQUE PARA ESCOLHER' : isPad ? 'PRESSIONE A' : 'PRESSIONE ENTER'}</Blink>
+          </div>
         </div>
+      ) : (
+        <div className="relative z-10 m-auto flex w-full max-w-2xl flex-col items-center py-4 text-center">
+          <motion.div
+            initial={{ y: -40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 160, damping: 14 }}
+          >
+            <LayeredTitle text="ERAS" size="clamp(48px, 11vw, 104px)" />
+          </motion.div>
+          <motion.div
+            className="mt-6 font-pixel text-[11px] tracking-[0.3em] text-emerald-300 sm:text-[14px]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.35 }}
+          >
+            CRÔNICAS DA INTERFACE
+          </motion.div>
+          <div className="mt-4 flex w-full max-w-md items-center gap-3 font-pixel text-[9px] text-slate-400">
+            <span>1890</span>
+            <EraStripe className="flex-1" />
+            <span>2026</span>
+          </div>
 
-        <motion.div
-          className={`mt-8 w-full ${showControls ? 'max-w-xl' : 'max-w-sm'}`}
-          initial={{ y: 20, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.5 }}
-        >
-          <AnimatePresence mode="wait">
-            {showControls && (
-              <motion.div
-                key="controls"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="mb-3"
-              >
-                <PixelPanel accent="#6366F1">
-                  <div className="mb-3 font-pixel text-[11px] text-indigo-200">CONTROLES</div>
-                  <ul className="grid grid-cols-1 gap-x-5 gap-y-1.5 text-left font-terminal text-[19px] leading-tight sm:grid-cols-2">
-                    {(isTouch ? TOUCH_CONTROLS : isPad ? PAD_CONTROLS : CONTROLS).map(([k, a]) => (
-                      <li key={k} className="flex items-center gap-3 text-slate-300">
-                        <KeyCap>{k}</KeyCap>
-                        {a}
-                      </li>
-                    ))}
-                  </ul>
-                </PixelPanel>
-              </motion.div>
-            )}
-          </AnimatePresence>
-          <GameMenu items={items} accent={ACCENT} />
-        </motion.div>
+          <motion.div
+            className="mt-8 w-full max-w-sm"
+            initial={{ y: 20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: 0.5 }}
+          >
+            <GameMenu items={items} accent={ACCENT} />
+          </motion.div>
 
-        <div className="mt-6 font-pixel text-[10px] text-slate-300">
-          <Blink>{isTouch ? 'TOQUE PARA ESCOLHER' : isPad ? 'PRESSIONE A' : 'PRESSIONE ENTER'}</Blink>
+          <div className="mt-6 font-pixel text-[10px] text-slate-300">
+            <Blink>{isTouch ? 'TOQUE PARA ESCOLHER' : isPad ? 'PRESSIONE A' : 'PRESSIONE ENTER'}</Blink>
+          </div>
+          <div className="mt-3 font-terminal text-[18px] text-slate-500">11 eras · 10 artefatos · mais de 130 anos de interfaces</div>
         </div>
-        <div className="mt-3 font-terminal text-[18px] text-slate-500">11 eras · 10 artefatos · mais de 130 anos de interfaces</div>
-      </div>
+      )}
 
       <CrtOverlay />
     </motion.div>

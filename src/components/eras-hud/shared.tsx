@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { Bird, Cpu, Disc, Gamepad2, Lightbulb, Moon, Mouse, QrCode, Save, Vote } from 'lucide-react';
+import { Bird, Cpu, Gamepad2, Lightbulb, Moon, Mouse, QrCode, Save, Smartphone, Vote } from 'lucide-react';
 import { PAD, TOUCH, type InputMode } from '../../core/InputMode';
 import type { LucideIcon } from 'lucide-react';
 import { ArtifactId, EraId } from '../../core/types';
@@ -17,12 +17,12 @@ export const ARTIFACT_ORDER: readonly ArtifactId[] = [
   ArtifactId.VALVE,
   ArtifactId.PATINHO_FEIO,
   ArtifactId.FLOPPY,
-  ArtifactId.CARTRIDGE,
-  ArtifactId.CD_ROM,
   ArtifactId.BALL_MOUSE,
-  ArtifactId.URNA,
+  ArtifactId.CARTRIDGE,
   ArtifactId.LUA,
+  ArtifactId.URNA,
   ArtifactId.GPU_NEON,
+  ArtifactId.SMARTPHONE,
   ArtifactId.PIX,
 ];
 
@@ -35,7 +35,7 @@ export const ARTIFACT_ICONS: Record<ArtifactId, LucideIcon> = {
   [ArtifactId.FLOPPY]: Save,
   [ArtifactId.BALL_MOUSE]: Mouse,
   [ArtifactId.CARTRIDGE]: Gamepad2,
-  [ArtifactId.CD_ROM]: Disc,
+  [ArtifactId.SMARTPHONE]: Smartphone,
   [ArtifactId.URNA]: Vote,
   [ArtifactId.LUA]: Moon,
   [ArtifactId.GPU_NEON]: Cpu,
@@ -94,7 +94,7 @@ export function controlHints(config: EraConfig, mode: InputMode = 'keyboard'): C
   if (config.allowWindowDrag) hints.push({ keys: mode === 'touch' ? 'Toque' : 'Mouse', action: 'arrasta janelas' });
   if (config.id === EraId.WIN95_1995) hints.push({ keys: mode === 'touch' ? 'Toque' : 'Mouse', action: 'fecha pop-ups' });
   if (config.passThroughCodeComments) hints.push({ keys: '//', action: 'atravesse comentários' });
-  hints.push({ keys: isPad ? L.eras : '1…0', action: 'eras' });
+  hints.push({ keys: isPad ? L.eras : '1…0 -', action: 'eras' });
   return hints;
 }
 

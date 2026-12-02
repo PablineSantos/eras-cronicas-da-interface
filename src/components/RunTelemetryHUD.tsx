@@ -16,13 +16,33 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { BookOpen, Landmark, Lightbulb, ShieldCheck, Skull, Timer } from 'lucide-react';
+import { BookOpen, Coins, Landmark, Lightbulb, Package, Pause, ShieldCheck, Skull, Timer } from 'lucide-react';
+import { pauseGame } from './eras-hud/PauseScreen';
 import { EventBus } from '../core/EventBus';
 import { ERA_CONFIGS } from '../core/EraManager';
 import { AchievementSystem } from '../core/AchievementSystem';
 import type { EraId, RunStats } from '../core/types';
-import { useEraConfig, useGameState, useInputMode } from './eras-hud/hooks';
-import { ERA_ACCENTS } from './eras-hud/shared';
+import { useCompactHud, useEraConfig, useGameState, useInputMode, usePlayerStats } from './eras-hud/hooks';
+import { ARTIFACT_TOTAL, ERA_ACCENTS } from './eras-hud/shared';
+import { PAD, TOUCH, type InputMode } from '../core/InputMode';
+import { ALL_ERAS, eraHotkey } from '../core/types';
+
+/** Troca os tokens das dicas do tutorial pelos controles do dispositivo em uso. */
+export function formatTip(text: string, mode: InputMode): string {
+  const L = mode === 'touch' ? TOUCH : PAD;
+  const kb = mode === 'keyboard';
+  return text
+    .replace(/\{PULO\}/g, kb ? 'Espaço' : L.jump)
+    .replace(/\{DASH\}/g, kb ? 'X' : L.dash)
+    .replace(/\{BT\}/g, kb ? 'Shift' : L.bullet)
+    .replace(/\{MOUSE\}/g, mode === 'touch' ? 'o dedo' : 'o mouse')
+    .replace(/\{ERA:(\d+)\}/g, (_, year: string) => {
+      const era = ALL_ERAS.find((e) => ERA_CONFIGS[e].year === Number(year));
+      const key = era === undefined ? null : eraHotkey(era);
+      if (kb) return key ? `tecla ${key}` : 'clique na barra de eras';
+      return mode === 'touch' ? 'toque em ◀ ▶ embaixo' : `${PAD.eras} ou barra de eras`;
+    });
+}
 
 /** mm:ss (h:mm:ss after one hour). */
 export function formatRunTime(ms: number): string {
@@ -42,13 +62,15 @@ function initialStats(): RunStats | undefined {
 interface Banner {
   key: number;
   era: EraId;
-  kind: 'era' | 'callout';
+  kind: 'era' | 'callout' | 'tip';
   title: string;
   text: string;
 }
 
 /** Long enough to read one sentence calmly; callouts only fire after the player uses a mechanic. */
 const BANNER_MS = 9000;
+/** Celular: a dica cobre parte da fase, então fica menos tempo. */
+const BANNER_MS_COMPACT = 5000;
 
 export function RunTelemetryHUD() {
   const mode = useInputMode();
@@ -57,6 +79,8 @@ export function RunTelemetryHUD() {
   const config = useEraConfig();
   const reduceMotion = useReducedMotion();
   const accent = ERA_ACCENTS[config.id];
+  const compact = useCompactHud();
+  const stats = usePlayerStats();
 
   // --- Timer: last authoritative value + local interpolation while playing ---------------
   const [initial] = useState(() => initialStats());
@@ -99,17 +123,18 @@ export function RunTelemetryHUD() {
   const bannerTimer = useRef<number | undefined>(undefined);
 
   const showBanner = useCallback((b: Omit<Banner, 'key'>) => {
-    window.clearTimeout(bannerTimer.current);
+    // O relógio de BANNER_MS é ligado pelo efeito abaixo, só enquanto o jogo está rodando.
     setBanner({ ...b, key: ++bannerSeq.current });
-    bannerTimer.current = window.setTimeout(() => setBanner(null), BANNER_MS);
   }, []);
 
   useEffect(() => {
     const offCallout = EventBus.on('REFERENCE_CALLOUT', ({ era, title, explanation }) =>
       showBanner({ era, kind: 'callout', title, text: explanation }),
     );
+    const offTip = EventBus.on('TUTORIAL_TIP', ({ era, title, text }) => showBanner({ era, kind: 'tip', title, text }));
     return () => {
       offCallout();
+      offTip();
       window.clearTimeout(bannerTimer.current);
     };
   }, [showBanner]);
@@ -120,10 +145,108 @@ export function RunTelemetryHUD() {
     if (gameState === 'title' || gameState === 'victory') setBanner(null);
   }, [gameState]);
 
+  // Pausado (cartão de artefato, museu, menu): a dica some e o relógio dela para; ao voltar ao
+  // jogo ela reaparece com o tempo cheio — nunca fica por baixo do cartão de "novo artefato".
+  const playing = gameState === 'playing';
+  useEffect(() => {
+    window.clearTimeout(bannerTimer.current);
+    if (playing && banner) bannerTimer.current = window.setTimeout(() => setBanner(null), compact ? BANNER_MS_COMPACT : BANNER_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, banner?.key, compact]);
+
   if (gameState !== 'playing' && gameState !== 'paused') return null;
 
   const clean = deaths === 0;
   const bannerAccent = banner ? ERA_ACCENTS[banner.era] ?? accent : accent;
+
+  const openMuseum = () => EventBus.emit('CODEX_OPENED', { tab: 'codex' });
+
+  if (compact) {
+    // Celular deitado: uma faixa fina no topo substitui o HUD da era + a pílula de tempo.
+    // (A camada do HUD é reduzida por useUiScale() ≈0,5 no celular deitado: os px aqui valem ~metade na tela.)
+    return (
+      <div className="pointer-events-none absolute inset-0">
+        <div
+          className="absolute inset-x-0 top-0 flex items-center gap-6 font-terminal text-[30px] leading-none text-slate-100"
+          style={{
+            background: 'linear-gradient(rgba(7,8,13,.82), rgba(7,8,13,.6))',
+            boxShadow: `inset 0 -2px 0 ${accent}66`,
+            paddingLeft: 'max(24px, calc(env(safe-area-inset-left) * 1.8))',
+            paddingRight: 'max(24px, calc(env(safe-area-inset-right) * 1.8))',
+            height: 60,
+          }}
+        >
+          <span className="font-pixel text-[22px]" style={{ color: accent }}>{config.year}</span>
+          <span className="flex items-center gap-2 tabular-nums" title="Moedas">
+            <Coins size={24} className="text-amber-300" />
+            {stats.coins}
+          </span>
+          <span className="flex items-center gap-2 tabular-nums" title="Artefatos">
+            <Package size={24} style={{ color: accent }} />
+            {stats.artifacts.length}/{ARTIFACT_TOTAL}
+          </span>
+          <span className="flex items-center gap-2 tabular-nums" title="Mortes">
+            {clean ? <ShieldCheck size={24} className="text-emerald-400" /> : <Skull size={24} className="text-rose-400" />}
+            <span className={clean ? 'text-emerald-300' : 'text-rose-200'}>{deaths}</span>
+          </span>
+          <span className="flex items-center gap-2 tabular-nums" title="Tempo">
+            <Timer size={24} style={{ color: accent }} />
+            {timeText}
+          </span>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Museu"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={openMuseum}
+            className="pointer-events-auto ml-auto flex h-[48px] items-center gap-2 px-4 font-pixel text-[16px] outline-none"
+            style={{ background: `${accent}26`, boxShadow: `inset 0 0 0 2px ${accent}99` }}
+          >
+            <Landmark size={24} style={{ color: accent }} />
+            Museu
+          </button>
+          {/* Sem a barra de eras no celular deitado, a pausa (e o reiniciar, dentro dela) mora aqui. */}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Pausar"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => pauseGame()}
+            className="pointer-events-auto flex h-[48px] w-[64px] items-center justify-center outline-none"
+            style={{ background: `${accent}26`, boxShadow: `inset 0 0 0 2px ${accent}99` }}
+          >
+            <Pause size={28} style={{ color: accent }} />
+          </button>
+        </div>
+
+        <div
+          className="absolute left-1/2 top-[72px] flex w-[min(1100px,70%)] -translate-x-1/2 justify-center"
+          // Pausado: esconde na hora (a animação de saída pode não terminar se o cartão abre logo após a dica).
+          style={{ visibility: playing ? 'visible' : 'hidden' }}
+        >
+          <AnimatePresence mode="wait">
+            {banner && playing && (
+              <motion.div
+                key={banner.key}
+                role="status"
+                aria-live="polite"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, transition: { duration: 0.2 } }}
+                className="max-w-full px-4 py-2 font-terminal text-[28px] leading-[1.1] text-slate-100"
+                style={{ background: 'rgba(7,8,13,.78)', boxShadow: `inset 4px 0 0 ${bannerAccent}` }}
+              >
+                <span className="line-clamp-2">
+                  <span className="font-bold" style={{ color: bannerAccent }}>{banner.title}</span>
+                  <span className="text-slate-300"> — {banner.kind === 'tip' ? formatTip(banner.text, mode) : banner.text}</span>
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -151,7 +274,7 @@ export function RunTelemetryHUD() {
           tabIndex={-1}
           title="Museu & Referências Históricas [M]"
           onPointerDown={(e) => e.preventDefault()}
-          onClick={() => EventBus.emit('CODEX_OPENED', { tab: 'codex' })}
+          onClick={openMuseum}
           className="pointer-events-auto flex items-center gap-1.5 px-2 py-1 font-pixel text-[9px] leading-none text-slate-100 outline-none transition-colors hover:text-white"
           style={{ background: `${accent}26`, boxShadow: `inset 0 0 0 1px ${accent}99, inset 0 -2px 0 ${accent}55` }}
         >
@@ -168,10 +291,11 @@ export function RunTelemetryHUD() {
       {/* "Contexto rápido" banner */}
       <div
         className="absolute left-1/2 flex w-[min(680px,92%)] -translate-x-1/2 justify-center"
-        style={{ bottom: 'max(118px, 22%)' }}
+        // Pausado: esconde na hora (a animação de saída pode não terminar se o cartão abre logo após a dica).
+        style={{ bottom: 'max(118px, 22%)', visibility: playing ? 'visible' : 'hidden' }}
       >
         <AnimatePresence mode="wait">
-          {banner && (
+          {banner && playing && (
             <motion.div
               key={banner.key}
               role="status"
@@ -183,17 +307,17 @@ export function RunTelemetryHUD() {
               className="flex max-w-full items-start gap-2 px-3 py-1.5 font-terminal text-[18px] leading-[1.1] text-slate-100"
               style={{ background: 'rgba(7,8,13,.8)', boxShadow: `inset 3px 0 0 ${bannerAccent}, 0 4px 14px rgba(0,0,0,.45)` }}
             >
-              {banner.kind === 'era' ? (
+              {banner.kind !== 'callout' ? (
                 <Lightbulb size={15} className="mt-[2px] shrink-0" style={{ color: bannerAccent }} />
               ) : (
                 <BookOpen size={15} className="mt-[2px] shrink-0" style={{ color: bannerAccent }} />
               )}
               <span className="line-clamp-2">
                 <span className="mr-1.5 font-pixel text-[9px] uppercase" style={{ color: bannerAccent }}>
-                  {banner.kind === 'era' ? `Contexto rápido · ${ERA_CONFIGS[banner.era]?.year ?? ''}` : 'Referência'}
+                  {banner.kind === 'tip' ? 'Dica' : banner.kind === 'era' ? `Contexto rápido · ${ERA_CONFIGS[banner.era]?.year ?? ''}` : 'Referência'}
                 </span>
                 <span className="font-bold text-white">{banner.title}</span>
-                <span className="text-slate-300"> — {banner.text}</span>
+                <span className="text-slate-300"> — {banner.kind === 'tip' ? formatTip(banner.text, mode) : banner.text}</span>
               </span>
             </motion.div>
           )}

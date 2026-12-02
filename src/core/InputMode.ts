@@ -41,7 +41,7 @@ export const TOUCH = {
   jump: 'A',
   dash: 'B',
   bullet: 'BT',
-  eras: 'Barra inferior',
+  eras: '◀ ▶ ou ano',
   pause: '⏸',
   museum: '📖',
 } as const;
